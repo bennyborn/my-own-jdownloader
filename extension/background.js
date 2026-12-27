@@ -1,6 +1,9 @@
 import { api, getCnlDevice, getCnlTarget, getSettings, withDevice } from './api.js'
 import { checkForUpdate } from './update.js'
 import { initContextMenu } from './contextmenu.js'
+import { handleCatcherNotificationClick, initCatcher } from './catcher.js'
+
+initCatcher()
 
 // Badge with the number of open captchas. Alarms are limited to 30 s in MV3, which is fine here
 // (a job stays open for 10 minutes); the popup refreshes on its own.
@@ -28,6 +31,10 @@ const notifyNew = async (jobs) => {
 
 chrome.notifications.onClicked.addListener(async (notificationId) => {
   chrome.notifications.clear(notificationId)
+  if (notificationId.startsWith('catch-')) {
+    await handleCatcherNotificationClick(notificationId)
+    return
+  }
   if (!notificationId.startsWith('captcha-')) return
   const id = Number(notificationId.slice('captcha-'.length))
   try {

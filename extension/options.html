@@ -64,6 +64,21 @@
       </div>
     </div>
     <label class="check"><input id="cnl" type="checkbox" /> Handle Click'n'Load <small>Pages offering Click'n'Load send their links to your linkgrabber</small></label>
+    <label class="check"><input id="catchDownloads" type="checkbox" /> Intercept browser downloads <small>Forwards matching clicked downloads straight to JDownloader (requests the Downloads permission)</small></label>
+    <div class="field" id="catcherOpts" hidden>
+      <label>Download filter
+        <select id="catchMode">
+          <option value="smart">Smart (large files &amp; archives/media)</option>
+          <option value="all">All web downloads</option>
+        </select>
+      </label>
+      <label>Minimum size (MB) <small>Files at or above this size are always intercepted</small><input id="catchMinSizeMB" type="number" min="0" step="1" /></label>
+      <label>Intercepted file types <small>Comma-separated extensions (used by Smart mode)</small><input id="catchExtensions" placeholder="zip, rar, 7z, iso, mkv..." /></label>
+      <label>Excluded domains <small>Comma-separated domains to keep downloading in the browser</small><input id="catchExcludedDomains" placeholder="github.com, drive.google.com" /></label>
+      <label class="check"><input id="catchAutoStart" type="checkbox" /> Auto-start intercepted downloads <small>Starts downloads immediately instead of leaving them in LinkGrabber</small></label>
+      <label class="check"><input id="catchSkipLocal" type="checkbox" /> Skip local network addresses <small>Do not intercept localhost or LAN downloads</small></label>
+      <label class="check"><input id="catchNotify" type="checkbox" /> Notify when a download is sent <small>Shows a browser notification when a download is forwarded or fails</small></label>
+    </div>
     <div class="actions"><button id="save">Save</button><span id="msg"></span></div>
     <div class="field">
       <span>Extension version <small id="version"></small></span>

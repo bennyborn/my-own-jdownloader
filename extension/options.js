@@ -4,6 +4,15 @@ const msg = document.getElementById('msg')
 const cnl = document.getElementById('cnl')
 const notify = document.getElementById('notify')
 const autoTurnstile = document.getElementById('autoTurnstile')
+const catchDownloads = document.getElementById('catchDownloads')
+const catcherOpts = document.getElementById('catcherOpts')
+const catchMode = document.getElementById('catchMode')
+const catchMinSizeMB = document.getElementById('catchMinSizeMB')
+const catchExtensions = document.getElementById('catchExtensions')
+const catchExcludedDomains = document.getElementById('catchExcludedDomains')
+const catchAutoStart = document.getElementById('catchAutoStart')
+const catchSkipLocal = document.getElementById('catchSkipLocal')
+const catchNotify = document.getElementById('catchNotify')
 // Graphical dropdown for the Click'n'Load device ('' = default device of the backend, 'ask' = choose each time).
 const trigger = document.getElementById('cnlTrigger')
 const menu = document.getElementById('cnlMenu')
@@ -48,12 +57,31 @@ document.addEventListener('click', (e) => {
     trigger.setAttribute('aria-expanded', 'false')
   }
 })
+catchDownloads.addEventListener('change', async () => {
+  if (catchDownloads.checked) {
+    const granted = await chrome.permissions.request({ permissions: ['downloads'] }).catch(() => false)
+    if (!granted) catchDownloads.checked = false
+  }
+  catcherOpts.hidden = !catchDownloads.checked
+})
 chrome.storage.local.get(['backendUrl', 'password', 'cnl', 'notify', 'autoTurnstile', 'cnlDevice']).then(async (s) => {
   cnl.checked = s.cnl !== false
   notify.checked = s.notify !== false
   autoTurnstile.checked = s.autoTurnstile !== false
   url.value = s.backendUrl || (await (await import('./api.js')).packagedUrl())
   password.value = s.password ?? ''
+  const { getCatcherSettings } = await import('./catcher.js')
+  const cs = await getCatcherSettings()
+  const hasDlPerm = await chrome.permissions.contains({ permissions: ['downloads'] }).catch(() => false)
+  catchDownloads.checked = cs.catchDownloads && hasDlPerm
+  catcherOpts.hidden = !catchDownloads.checked
+  catchMode.value = cs.catchMode
+  catchMinSizeMB.value = String(cs.catchMinSizeMB)
+  catchExtensions.value = cs.catchExtensions.join(', ')
+  catchExcludedDomains.value = cs.catchExcludedDomains.join(', ')
+  catchAutoStart.checked = cs.catchAutoStart
+  catchSkipLocal.checked = cs.catchSkipLocal
+  catchNotify.checked = cs.catchNotify
   // The devices come from the backend; if it is not reachable, only the saved choice is offered.
   const saved = s.cnlDevice ?? ''
   icons = await import('./icons.js')
@@ -65,7 +93,24 @@ chrome.storage.local.get(['backendUrl', 'password', 'cnl', 'notify', 'autoTurnst
   renderDropdown()
 })
 document.getElementById('save').addEventListener('click', async () => {
-  await chrome.storage.local.set({ backendUrl: url.value.trim(), password: password.value, cnl: cnl.checked, notify: notify.checked, autoTurnstile: autoTurnstile.checked, cnlDevice })
+  const parseList = (v) => v.split(/[,\s]+/).map((x) => x.trim().toLowerCase().replace(/^\./, '')).filter(Boolean)
+  const parseDomains = (v) => v.split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean)
+  await chrome.storage.local.set({
+    backendUrl: url.value.trim(),
+    password: password.value,
+    cnl: cnl.checked,
+    notify: notify.checked,
+    autoTurnstile: autoTurnstile.checked,
+    cnlDevice,
+    catchDownloads: catchDownloads.checked,
+    catchMode: catchMode.value,
+    catchMinSizeMB: Math.max(0, Number(catchMinSizeMB.value) || 0),
+    catchExtensions: parseList(catchExtensions.value),
+    catchExcludedDomains: parseDomains(catchExcludedDomains.value),
+    catchAutoStart: catchAutoStart.checked,
+    catchSkipLocal: catchSkipLocal.checked,
+    catchNotify: catchNotify.checked
+  })
   msg.textContent = 'Saved.'
 })
 
