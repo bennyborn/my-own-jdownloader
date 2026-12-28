@@ -12,14 +12,19 @@
   h1 img { width: 28px; height: 28px; }
   .card { display: grid; gap: 16px; padding: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
   label { display: grid; gap: 6px; font-weight: 600; font-size: 0.85rem; }
+  label[hidden] { display: none; }
   label small { font-weight: 400; color: var(--muted); }
   label.check { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; }
   label.check small { grid-column: 2; }
   label.check input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); }
   input, select { padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+  /* Own arrow: the native one sits right at the border and ignores the padding. */
+  select { appearance: none; padding-right: 34px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
   input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
   .field { display: grid; gap: 6px; font-weight: 600; font-size: 0.85rem; }
   .field[hidden] { display: none; }
+  /* Settings that belong to the checkbox above: indented box with an accent line. */
+  .sub { gap: 14px; margin: -6px 0 0 24px; padding: 14px; background: var(--hover); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
   .field small { font-weight: 400; color: var(--muted); }
   .dd { position: relative; }
   .dd-trigger { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; font-weight: 400; text-align: left; }
@@ -65,7 +70,7 @@
     </div>
     <label class="check"><input id="cnl" type="checkbox" /> Handle Click'n'Load <small>Pages offering Click'n'Load send their links to your linkgrabber</small></label>
     <label class="check"><input id="catchDownloads" type="checkbox" /> Intercept browser downloads <small>Forwards matching clicked downloads straight to JDownloader (requests the Downloads permission)</small></label>
-    <div class="field" id="catcherOpts" hidden>
+    <div class="field sub" id="catcherOpts" hidden>
       <label>Download filter
         <select id="catchMode">
           <option value="smart">Smart (large files &amp; archives/media)</option>

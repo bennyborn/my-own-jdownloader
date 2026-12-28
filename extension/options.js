@@ -13,6 +13,11 @@ const catchExcludedDomains = document.getElementById('catchExcludedDomains')
 const catchAutoStart = document.getElementById('catchAutoStart')
 const catchSkipLocal = document.getElementById('catchSkipLocal')
 const catchNotify = document.getElementById('catchNotify')
+// Size and file types only matter in smart mode; "all web downloads" takes everything.
+const showSmartOpts = () => {
+  for (const input of [catchMinSizeMB, catchExtensions]) input.closest('label').hidden = catchMode.value === 'all'
+}
+catchMode.addEventListener('change', showSmartOpts)
 // Graphical dropdown for the Click'n'Load device ('' = default device of the backend, 'ask' = choose each time).
 const trigger = document.getElementById('cnlTrigger')
 const menu = document.getElementById('cnlMenu')
@@ -76,6 +81,7 @@ chrome.storage.local.get(['backendUrl', 'password', 'cnl', 'notify', 'autoTurnst
   catchDownloads.checked = cs.catchDownloads && hasDlPerm
   catcherOpts.hidden = !catchDownloads.checked
   catchMode.value = cs.catchMode
+  showSmartOpts()
   catchMinSizeMB.value = String(cs.catchMinSizeMB)
   catchExtensions.value = cs.catchExtensions.join(', ')
   catchExcludedDomains.value = cs.catchExcludedDomains.join(', ')

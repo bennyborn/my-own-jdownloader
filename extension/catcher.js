@@ -22,7 +22,8 @@ export const CATCHER_DEFAULTS = {
   catchNotify: true
 }
 
-const BYPASS_TTL_MS = 120_000
+// How long the browser download stays on hold while the backend takes the link.
+const SEND_TIMEOUT_MS = 20_000
 let listenerAttached = false
 
 export const getCatcherSettings = async () => {
@@ -56,6 +57,14 @@ const isLocalHost = (hostname) => {
 const matchesDomainList = (hostname, list) => {
   const h = (hostname || '').toLowerCase()
   return list.some((entry) => h === entry || h.endsWith('.' + entry))
+}
+
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
 }
 
 const basename = (filepath) => (filepath ? filepath.split(/[\\/]/).pop() || '' : '')
@@ -114,7 +123,8 @@ const shouldIntercept = (item, settings) => {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
   if (settings.catchSkipLocal && isLocalHost(parsed.hostname)) return false
-  if (matchesDomainList(parsed.hostname, settings.catchExcludedDomains)) return false
+  // The clicked address and the one after redirects (github.com serves releases from another host).
+  if ([item.url, rawUrl].some((u) => matchesDomainList(hostOf(u), settings.catchExcludedDomains))) return false
   if (settings.catchMode === 'all') return true
 
   const size = typeof item.fileSize === 'number' ? item.fileSize : -1
@@ -127,31 +137,6 @@ const shouldIntercept = (item, settings) => {
   return false
 }
 
-const getBypassMap = async () => {
-  const { catchBypass = {} } = await chrome.storage.session.get('catchBypass')
-  const now = Date.now()
-  const fresh = Object.fromEntries(Object.entries(catchBypass).filter(([, exp]) => exp > now))
-  if (Object.keys(fresh).length !== Object.keys(catchBypass).length) {
-    await chrome.storage.session.set({ catchBypass: fresh })
-  }
-  return fresh
-}
-
-const addBypassUrl = async (url) => {
-  const map = await getBypassMap()
-  map[url] = Date.now() + BYPASS_TTL_MS
-  await chrome.storage.session.set({ catchBypass: map })
-}
-
-const consumeBypassUrl = async (url, fallbackUrl) => {
-  const map = await getBypassMap()
-  const hit = map[url] ? url : fallbackUrl && map[fallbackUrl] ? fallbackUrl : null
-  if (!hit) return false
-  delete map[hit]
-  await chrome.storage.session.set({ catchBypass: map })
-  return true
-}
-
 const notify = (id, title, message, settings) => {
   if (!settings.catchNotify) return
   try {
@@ -161,51 +146,46 @@ const notify = (id, title, message, settings) => {
   }
 }
 
+// The browser download is only paused while the link goes to the backend, and cancelled once that has worked:
+// if it fails, it carries on in the browser and nothing is lost.
 const handleDownload = async (item, suggest) => {
-  let cancelled = false
+  let paused = false
+  let sent = false
+  let settings
+  const targetUrl = item.finalUrl || item.url || ''
+  const displayName = basename(item.filename) || derivePackageName('', targetUrl) || targetUrl
+  const entryId = `${Date.now()}-${item.id}`
   try {
-    const targetUrl = item.finalUrl || item.url || ''
-    if (await consumeBypassUrl(targetUrl, item.url)) {
-      suggest?.()
-      return
-    }
+    settings = await getCatcherSettings()
+    if (!shouldIntercept(item, settings)) return suggest?.()
 
-    const settings = await getCatcherSettings()
-    if (!shouldIntercept(item, settings)) {
-      suggest?.()
-      return
-    }
-
-    cancelled = true
+    // Fails for a download that is already complete (Firefox, small files); it is sent all the same.
+    paused = await chrome.downloads.pause(item.id).then(() => true, () => false)
+    const device = await getCnlTarget()
+    await api(withDevice('/api/linkgrabber/add', device), {
+      method: 'POST',
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      body: JSON.stringify({
+        links: targetUrl,
+        packageName: derivePackageName(item.filename, targetUrl) || undefined,
+        autostart: settings.catchAutoStart,
+        autoExtract: false,
+        deepDecrypt: false,
+        overwritePackagizerRules: false
+      })
+    })
+    sent = true
     await chrome.downloads.cancel(item.id).catch(() => {})
     await chrome.downloads.erase({ id: item.id }).catch(() => {})
-
-    const displayName = basename(item.filename) || derivePackageName('', targetUrl) || targetUrl
     const sizeText = formatBytes(item.fileSize)
-    const entryId = `${Date.now()}-${item.id}`
-
-    try {
-      const device = await getCnlTarget()
-      await api(withDevice('/api/linkgrabber/add', device), {
-        method: 'POST',
-        body: JSON.stringify({
-          links: targetUrl,
-          packageName: derivePackageName(item.filename, targetUrl) || undefined,
-          autostart: settings.catchAutoStart,
-          autoExtract: false,
-          deepDecrypt: false,
-          overwritePackagizerRules: false
-        })
-      })
-      const mode = settings.catchAutoStart ? 'Auto-started' : 'Added to LinkGrabber'
-      notify(`catch-ok:${entryId}`, 'Download sent to JDownloader', `${displayName}${sizeText ? ` (${sizeText})` : ''} · ${mode}`, settings)
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      await chrome.storage.session.set({ [`catch-fail:${entryId}`]: targetUrl })
-      notify(`catch-err:${entryId}`, 'Could not send download to JDownloader', `${displayName}: ${msg}. Click to download locally.`, settings)
-    }
-  } catch {
-    if (!cancelled) suggest?.()
+    const mode = settings.catchAutoStart ? 'Auto-started' : 'Added to LinkGrabber'
+    notify(`catch-ok:${entryId}`, 'Download sent to JDownloader', `${displayName}${sizeText ? ` (${sizeText})` : ''} · ${mode}`, settings)
+  } catch (err) {
+    if (sent) return
+    if (paused) await chrome.downloads.resume(item.id).catch(() => {})
+    suggest?.()
+    const msg = err instanceof Error ? err.message : String(err)
+    if (settings) notify(`catch-err:${entryId}`, 'Could not send download to JDownloader', `${displayName}: ${msg}. It continues in the browser.`, settings)
   }
 }
 
@@ -232,20 +212,7 @@ export const initCatcher = () => {
 }
 
 export const handleCatcherNotificationClick = async (notificationId) => {
-  if (notificationId.startsWith('catch-ok:')) {
-    const [{ backendUrl }, { catchAutoStart }] = await Promise.all([getSettings(), getCatcherSettings()])
-    if (backendUrl) {
-      await chrome.tabs.create({ url: `${backendUrl}/#${catchAutoStart ? 'downloads' : 'linkgrabber'}` })
-    }
-    return
-  }
-  if (notificationId.startsWith('catch-err:') && chrome.downloads) {
-    const key = 'catch-fail:' + notificationId.slice('catch-err:'.length)
-    const data = await chrome.storage.session.get(key)
-    const url = data[key]
-    if (url) {
-      await addBypassUrl(url)
-      await chrome.downloads.download({ url })
-    }
-  }
+  if (!notificationId.startsWith('catch-ok:')) return
+  const [{ backendUrl }, { catchAutoStart }] = await Promise.all([getSettings(), getCatcherSettings()])
+  if (backendUrl) await chrome.tabs.create({ url: `${backendUrl}/#${catchAutoStart ? 'downloads' : 'linkgrabber'}` })
 }
